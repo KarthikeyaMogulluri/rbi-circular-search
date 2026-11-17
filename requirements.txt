@@ -1,0 +1,7 @@
+numpy==2.5.5
+scipy==1.18.1
+fastembed==0.9.1
+onnxruntime==1.32.0
+pytest
+# only for reading RBI PDFs saved by hand (python -m regsearch ingest-india):
+# pymupdf
