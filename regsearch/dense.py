@@ -49,8 +49,12 @@ class FastEmbedModel:
         self.model = TextEmbedding(model_name=name, cache_dir=str(cache_dir), threads=threads)
         self.name = name
 
-    def encode(self, texts: list[str], is_query: bool = False) -> np.ndarray:
-        it = self.model.query_embed(texts) if is_query else self.model.passage_embed(texts)
+    def encode(self, texts: list[str], is_query: bool = False, batch_size: int = 16) -> np.ndarray:
+        # small batches: long passages in the default batch of 256 used over 2 GB of memory
+        if is_query:
+            it = self.model.query_embed(texts)
+        else:
+            it = self.model.passage_embed(texts, batch_size=batch_size)
         return np.asarray(list(it), dtype=np.float32)
 
 
