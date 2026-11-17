@@ -22,7 +22,13 @@ def tokens(text: str) -> list[str]:
     """Lower-case words and numbers. Keeps forms like '2024-25', 'dor.crd' and '10/2023'
     whole, because circular references are searched for exactly as written."""
     t = unicodedata.normalize("NFKC", text).lower()
-    return [w for w in TOKEN.findall(t) if w not in STOP]
+    out = []
+    for w in TOKEN.findall(t):
+        if w not in STOP:
+            out.append(w)
+        if any(c in w for c in "-/."):  # also the parts, so '2024-25' finds 'RBI/2024-25/12'
+            out += [p for p in re.split(r"[/.]", w) if p and p != w and p not in STOP]
+    return out
 
 
 class BM25:
