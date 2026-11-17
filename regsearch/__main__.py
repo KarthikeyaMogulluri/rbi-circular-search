@@ -24,31 +24,53 @@ def build(country: str, model_dir: Path | None, max_words: int) -> None:
     from .corpus import load_docs, split
     from .dense import DenseIndex
     from .keyword import BM25
-    docs = load_docs(ROOT / "data" / f"corpus_{country}.jsonl")
+    corpus = ROOT / "data" / f"corpus_{country}.jsonl"
+    docs = load_docs(corpus)
     passages = [p for d in docs for p in split(d, max_words)]
     out = _index_dir(country)
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "keyword.pkl", "wb") as f:
-        pickle.dump({"docs": docs, "passages": passages, "bm25": BM25([p.text for p in passages])}, f)
+        pickle.dump({"docs": docs, "passages": passages, "bm25": BM25([p.text for p in passages]),
+                     "corpus_sha256": _sha(corpus)}, f)
     print(f"{len(docs)} documents, {len(passages)} passages")
     if model_dir:
-        from .dense import LocalSentenceModel
-        model = LocalSentenceModel(model_dir)
+        import time
+        model = _model(str(model_dir))
+        t0 = time.time()
         vecs = model.encode([p.text for p in passages])
         DenseIndex(vecs).save(out / "dense.npy")
         (out / "dense_model.txt").write_text(str(model_dir))
-        print(f"embedded {len(passages)} passages with {model.name}")
+        print(f"embedded {len(passages)} passages with {model.name} in {time.time() - t0:.0f}s")
+
+
+def _sha(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _model(spec: str):
+    """'fastembed:<model name>' (ONNX, downloaded once into models/) or a folder path."""
+    if spec.startswith("fastembed:"):
+        from .dense import FastEmbedModel
+        return FastEmbedModel(spec.split(":", 1)[1], ROOT / "models")
+    from .dense import LocalSentenceModel
+    return LocalSentenceModel(Path(spec))
 
 
 def load(country: str):
-    from .dense import DenseIndex, LocalSentenceModel
+    from .dense import DenseIndex
     d = _index_dir(country)
     with open(d / "keyword.pkl", "rb") as f:
         k = pickle.load(f)
+    corpus = ROOT / "data" / f"corpus_{country}.jsonl"
+    if k.get("corpus_sha256") != _sha(corpus):
+        raise SystemExit(f"the index in {d} was built from a different corpus; run build again")
     dense = model = None
     if (d / "dense.npy").exists():
         dense = DenseIndex.load(d / "dense.npy")
-        model = LocalSentenceModel(Path((d / "dense_model.txt").read_text()))
+        if len(dense.vectors) != len(k["passages"]):
+            raise SystemExit("the meaning index does not match the passages; run build again with --model")
+        model = _model((d / "dense_model.txt").read_text())
     return k, dense, model
 
 
@@ -73,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ingest-india")
     b = sub.add_parser("build")
     b.add_argument("--country", choices=["us", "india"], required=True)
-    b.add_argument("--model", type=Path, help="folder of a sentence-embedding model on D:")
+    b.add_argument("--model", help="'fastembed:BAAI/bge-small-en-v1.5' or a folder of a sentence-embedding model")
     b.add_argument("--max-words", type=int, default=180)
     q = sub.add_parser("query")
     q.add_argument("--country", choices=["us", "india"], required=True)

@@ -39,6 +39,21 @@ class LocalSentenceModel:
         return v.astype(np.float32)
 
 
+class FastEmbedModel:
+    """An ONNX embedding model run by fastembed (no PyTorch). Downloaded once into
+    ``cache_dir``; questions get the model's query instruction, passages do not."""
+
+    def __init__(self, name: str, cache_dir: Path, threads: int | None = None):
+        from fastembed import TextEmbedding  # optional dependency
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        self.model = TextEmbedding(model_name=name, cache_dir=str(cache_dir), threads=threads)
+        self.name = name
+
+    def encode(self, texts: list[str], is_query: bool = False) -> np.ndarray:
+        it = self.model.query_embed(texts) if is_query else self.model.passage_embed(texts)
+        return np.asarray(list(it), dtype=np.float32)
+
+
 class DenseIndex:
     def __init__(self, vectors: np.ndarray):
         v = np.asarray(vectors, np.float32)
