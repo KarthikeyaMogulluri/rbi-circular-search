@@ -45,14 +45,53 @@ def fetch_ecfr_part(title: int, part: int, date: str, raw_dir: Path, pause: floa
     return out
 
 
+GOVINFO = "https://www.govinfo.gov/bulkdata/ECFR"
+
+
+def fetch_govinfo_title(title: int, raw_dir: Path) -> Path:
+    """Download one whole CFR title from GovInfo's bulk-data site (the official place
+    for programs to download it). Saved once; later runs reuse the file."""
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    out = raw_dir / f"ECFR-title{title}.xml"
+    if not out.exists():
+        req = urllib.request.Request(f"{GOVINFO}/title-{title}/ECFR-title{title}.xml",
+                                     headers={"User-Agent": USER_AGENT, "Accept": "application/xml"})
+        tmp = out.with_suffix(".tmp")
+        with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+        tmp.replace(out)
+    return out
+
+
+def parse_title_parts(xml_path: Path, title: int, parts: set[int], date: str) -> list[Doc]:
+    """Stream the whole-title file and keep only the wanted parts, so memory stays small."""
+    docs: list[Doc] = []
+    for _, el in ET.iterparse(xml_path, events=("end",)):
+        if el.get("TYPE") != "PART":
+            continue
+        try:
+            n = int(el.get("N", ""))
+        except ValueError:
+            el.clear()
+            continue
+        if n in parts:
+            docs += _sections(el, title, n, date)
+        el.clear()
+    return docs
+
+
 def _text(el: ET.Element) -> str:
     return re.sub(r"\s+", " ", "".join(el.itertext())).strip()
 
 
 def parse_ecfr_part(xml_path: Path, title: int, part: int, date: str) -> list[Doc]:
+    return _sections(ET.parse(xml_path).getroot(), title, part, date)
+
+
+def _sections(root: ET.Element, title: int, part: int, date: str) -> list[Doc]:
     """One document per section (and per appendix / supplement section), paragraphs kept
     apart by blank lines so the splitter can see the (a), (b)(1) structure."""
-    root = ET.parse(xml_path).getroot()
     docs: list[Doc] = []
     for el in root.iter():
         typ = el.get("TYPE")
@@ -63,12 +102,16 @@ def parse_ecfr_part(xml_path: Path, title: int, part: int, date: str) -> list[Do
         paras = [_text(p) for p in el if p.tag in ("P", "FP", "HD1", "HD2", "HD3", "NOTE", "EXTRACT") and _text(p)]
         if not paras:
             continue
-        n = el.get("N", "")
+        # the XML writes section numbers as "§ 1005.7"; ids and links use "1005.7"
+        n = re.sub(r"[^0-9A-Za-z.\- ]", "", el.get("N", "")).strip()
         if typ == "SECTION":
             doc_id = f"{title} CFR {n}"
             url = f"https://www.ecfr.gov/current/title-{title}/part-{part}/section-{n}"
         else:
-            doc_id = f"{title} CFR {part} {n}".strip()
+            # appendices and supplements often carry no number; name them by their heading,
+            # e.g. "12 CFR Supplement I to Part 1026" (the part before the dash)
+            label = re.split(r"\s*[—–-]\s*", heading, maxsplit=1)[0].strip() or n or "Appendix"
+            doc_id = f"{title} CFR {label}"
             url = f"https://www.ecfr.gov/current/title-{title}/part-{part}"
         docs.append(Doc(doc_id, heading, date, url, "\n\n".join(paras)))
     return docs
