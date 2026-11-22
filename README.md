@@ -39,13 +39,13 @@ The style split is, in effect, a split by **how many words the question shares w
 - When the question reuses the rule's words, all three are about equally good; nothing here shows one beating another.
 - Hybrid was not better than meaning-based search on paraphrased questions in this test (4 better, 10 worse, not significant either way). An earlier version of this README called hybrid "the safest default"; on these numbers that is not shown.
 - More than half of paraphrased questions still miss with every method.
-- The "all 100" averages are left out on purpose: they depend entirely on the 50/50 mix I chose.
+- The "all 100" averages are left out on purpose: they depend entirely on the 50/50 mix chosen when the questions were written.
 
 **Version 1 vs version 2.** After the outside review the corpus was rebuilt (supplements split into comments, tables and footnotes kept) and the tokenizer was fixed (hyphenated words). The questions did not change. Paraphrased top-5 moved from 14% / 46% / 42% (keyword / meaning / hybrid) in v1 to 16% / 48% / 36% in v2; v1 results are kept in `docs/results_us_v1.json`.
 
 ## How the test was made, and its weak spots
 
-- **Who wrote the questions:** I did not. **Claude, the AI assistant that built this project, wrote all 100**, quickly, from the drawn passages. They are not from a domain expert and not from real users. Because the writer could see each passage, the rule-worded questions copy its words and the paraphrased ones deliberately avoid them, which is what produces the size of the gap above.
+- **Who wrote the questions:** **Claude, the AI assistant that built this project, wrote all 100**, quickly, from the drawn passages. They are not from a domain expert and not from real users. Because the writer could see each passage, the rule-worded questions copy its words and the paraphrased ones deliberately avoid them, which is what produces the size of the gap above.
 - **Passages drawn at random, before any question was written:** a fixed seed, 60 from the rule text and 40 from the official interpretations (stratified; interpretations are about 70% of passages). `scripts/sample_passages.py --check` reproduces `eval/sample_us.jsonl` exactly from corpus v1 (`data/corpus_us_v1.jsonl`).
 - **Answers recorded as exact quotes, not passage numbers.** A label is (section, exact quote), so re-splitting the documents does not break it, and `evaluate` refuses to run if any quote matches nothing. That check caught two real mistakes during the build (a stale index, and comment documents named in a way the labels did not expect).
 - **Questions frozen before any searcher was scored** (`eval/questions_us.jsonl`, frozen in commit a11da2a). No searcher setting was tuned on them. The v2 changes are bug fixes found by the review; they were scored once, and both versions are reported.
