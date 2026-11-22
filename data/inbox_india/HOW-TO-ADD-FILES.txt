@@ -1,0 +1,9 @@
+How to add RBI documents (by hand; rbi.org.in blocks automated downloads)
+
+1. Open https://www.rbi.org.in in your browser.
+2. For each circular or Master Direction you want searchable, save the PDF
+   (or the page as HTML) into THIS folder.
+3. Name each file after its reference number, using _ instead of /, e.g.
+   RBI_2024-25_12.pdf   or   MD_KYC_2016.pdf
+4. Then run:   .venv/Scripts/python -m regsearch ingest-india
+               .venv/Scripts/python -m regsearch build --country india
