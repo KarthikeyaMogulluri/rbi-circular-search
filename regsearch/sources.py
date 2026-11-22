@@ -148,21 +148,29 @@ def _sections(root: ET.Element, title: int, part: int, date: str) -> list[Doc]:
         # e.g. "12 CFR Supplement I to Part 1026" (the part before the dash)
         label = re.split(r"\s*[—–-]\s*", heading, maxsplit=1)[0].strip() or n or "Appendix"
         url = f"https://www.ecfr.gov/current/title-{title}/part-{part}"  # ecfr.gov links to the part
-        section, comment, paras = "", "", []
+        section, sec_no, sub, paras = "", "", "", []
+
+        def name() -> str:
+            # "comment 19(e)(1)" when there is a comment heading, else the section it sits in
+            # ("Section 1030.8"), else the heading itself ("B-1 Model Clauses ...")
+            if sub:
+                return f", comment {sub}" if COMMENT_REF.match(sub) else f", {sub}"
+            return f", Section {sec_no}" if sec_no else ""
 
         def flush():
-            add(f"{title} CFR {label}" + (f", comment {comment}" if comment else ""),
-                " / ".join(x for x in (heading, section, comment) if x), url, paras)
+            add(f"{title} CFR {label}{name()}",
+                " / ".join(x for x in (heading, section, sub) if x), url, paras)
 
         for p in _body(el):
             t = _text(p)
             if p.tag in HEAD_TAGS or (p.tag == "P" and len(t.split()) <= 15 and COMMENT_REF.match(t)):
                 flush()
                 if t.startswith("Section"):  # e.g. "Section 1026.20 Disclosure Requirements ..."
-                    section, comment = t, ""
+                    m = re.match(r"Section\s+(\d+\.\d+)", t)
+                    section, sec_no, sub = t, (m.group(1) if m else ""), ""
                 else:  # "19(e)(1) Provision of disclosures." or "Paragraph 20(a)(1)" -> 19(e)(1)
                     m = COMMENT_REF.match(t)
-                    comment = m.group(2) if m else t[:60]
+                    sub = m.group(2) if m else t[:60].rstrip(" .")
                 paras = [t]  # the heading's words stay searchable
             else:
                 paras.append(_block(p))
