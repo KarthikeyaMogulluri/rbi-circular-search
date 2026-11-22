@@ -13,7 +13,7 @@ from scipy import sparse
 
 STOP = set("""a an and are as at be by for from has have in is it its of on or that the this
 to was were will with which shall may such any all under other not no these those their be been
-being into than then there also per""".split())
+being into than then there also per s""".split())  # "s" is left over from "consumer's"
 
 TOKEN = re.compile(r"[a-z0-9]+(?:[-/.][a-z0-9]+)*")
 
@@ -26,8 +26,8 @@ def tokens(text: str) -> list[str]:
     for w in TOKEN.findall(t):
         if w not in STOP:
             out.append(w)
-        if any(c in w for c in "-/."):  # also the parts, so '2024-25' finds 'RBI/2024-25/12'
-            out += [p for p in re.split(r"[/.]", w) if p and p != w and p not in STOP]
+        if any(c in w for c in "-/."):  # also the parts: '2024' finds 'RBI/2024-25/12', 'step rate' finds 'step-rate'
+            out += [p for p in re.split(r"[-/.]", w) if p and p != w and p not in STOP]
     return out
 
 
@@ -73,6 +73,5 @@ def top_k(scores: np.ndarray, k: int) -> list[tuple[int, float]]:
     k = min(k, len(scores))
     if k == 0:
         return []
-    idx = np.argpartition(-scores, k - 1)[:k]
-    idx = idx[np.lexsort((idx, -scores[idx]))]  # by score, ties by position: deterministic
+    idx = np.argsort(-scores, kind="stable")[:k]  # by score; equal scores keep passage order
     return [(int(i), float(scores[i])) for i in idx if scores[i] > 0]

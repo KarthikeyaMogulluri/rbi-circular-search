@@ -89,32 +89,88 @@ def parse_ecfr_part(xml_path: Path, title: int, part: int, date: str) -> list[Do
     return _sections(ET.parse(xml_path).getroot(), title, part, date)
 
 
+TEXT_TAGS = {"P", "FP", "FP-1", "FP-2", "FP-DASH", "NOTE", "EXTRACT", "FTNT"}
+HEAD_TAGS = {"HD1", "HD2", "HD3"}
+
+
+def _block(el: ET.Element) -> str:
+    """Text of one body element. Tables keep their rows apart (cells joined by ' | ')."""
+    if el.tag == "GPOTABLE" or el.find(".//GPOTABLE") is not None:
+        rows = []
+        for row in el.iter("ROW"):
+            cells = [_text(c) for c in row if _text(c)]
+            if cells:
+                rows.append(" | ".join(cells))
+        return "\n".join(rows)
+    return _text(el)
+
+
+def _body(el: ET.Element) -> list[ET.Element]:
+    """Direct body elements of a section, looking one level into DIV wrappers (tables)."""
+    out = []
+    for c in el:
+        if c.tag in TEXT_TAGS or c.tag in HEAD_TAGS or c.tag == "GPOTABLE":
+            out.append(c)
+        elif c.tag == "DIV" and c.find(".//GPOTABLE") is not None:
+            out.append(c)
+    return out
+
+
 def _sections(root: ET.Element, title: int, part: int, date: str) -> list[Doc]:
-    """One document per section (and per appendix / supplement section), paragraphs kept
-    apart by blank lines so the splitter can see the (a), (b)(1) structure."""
+    """One document per section; appendices and supplements are split into one document per
+    comment heading, so a result cites e.g. "Supplement I to Part 1026, comment 6(b)(2)(v)"
+    instead of a 400,000-word supplement. Paragraphs are kept apart by blank lines so the
+    splitter can see the (a), (b)(1), 1., i. structure."""
     docs: list[Doc] = []
+    seen: dict[str, int] = {}
+
+    def add(doc_id: str, heading: str, url: str, paras: list[str]) -> None:
+        paras = [p for p in paras if p]
+        if not paras:
+            return
+        k = seen.get(doc_id, 0) + 1
+        seen[doc_id] = k
+        docs.append(Doc(doc_id if k == 1 else f"{doc_id} ({k})", heading, date, url, "\n\n".join(paras)))
+
     for el in root.iter():
         typ = el.get("TYPE")
         if typ not in ("SECTION", "APPENDIX"):
             continue
         head = el.find("HEAD")
         heading = _text(head) if head is not None else el.get("N", "")
-        paras = [_text(p) for p in el if p.tag in ("P", "FP", "HD1", "HD2", "HD3", "NOTE", "EXTRACT") and _text(p)]
-        if not paras:
-            continue
         # the XML writes section numbers as "§ 1005.7"; ids and links use "1005.7"
         n = re.sub(r"[^0-9A-Za-z.\- ]", "", el.get("N", "")).strip()
         if typ == "SECTION":
-            doc_id = f"{title} CFR {n}"
-            url = f"https://www.ecfr.gov/current/title-{title}/part-{part}/section-{n}"
-        else:
-            # appendices and supplements often carry no number; name them by their heading,
-            # e.g. "12 CFR Supplement I to Part 1026" (the part before the dash)
-            label = re.split(r"\s*[—–-]\s*", heading, maxsplit=1)[0].strip() or n or "Appendix"
-            doc_id = f"{title} CFR {label}"
-            url = f"https://www.ecfr.gov/current/title-{title}/part-{part}"
-        docs.append(Doc(doc_id, heading, date, url, "\n\n".join(paras)))
+            add(f"{title} CFR {n}", heading, f"https://www.ecfr.gov/current/title-{title}/part-{part}/section-{n}",
+                [_block(p) for p in _body(el)])
+            continue
+        # appendices and supplements often carry no number; name them by their heading,
+        # e.g. "12 CFR Supplement I to Part 1026" (the part before the dash)
+        label = re.split(r"\s*[—–-]\s*", heading, maxsplit=1)[0].strip() or n or "Appendix"
+        url = f"https://www.ecfr.gov/current/title-{title}/part-{part}"  # ecfr.gov links to the part
+        section, comment, paras = "", "", []
+
+        def flush():
+            add(f"{title} CFR {label}" + (f", comment {comment}" if comment else ""),
+                " / ".join(x for x in (heading, section, comment) if x), url, paras)
+
+        for p in _body(el):
+            t = _text(p)
+            if p.tag in HEAD_TAGS or (p.tag == "P" and len(t.split()) <= 15 and COMMENT_REF.match(t)):
+                flush()
+                if t.startswith("Section"):  # e.g. "Section 1026.20 Disclosure Requirements ..."
+                    section, comment = t, ""
+                else:  # "19(e)(1) Provision of disclosures." or "Paragraph 20(a)(1)" -> 19(e)(1)
+                    m = COMMENT_REF.match(t)
+                    comment = m.group(2) if m else t[:60]
+                paras = [t]  # the heading's words stay searchable
+            else:
+                paras.append(_block(p))
+        flush()
     return docs
+
+
+COMMENT_REF = re.compile(r"^(Paragraph\s+)?(\d+[A-Za-z]?(?:\([A-Za-z0-9]+\))+)")
 
 
 def load_local_folder(folder: Path, country_label: str = "RBI") -> list[Doc]:

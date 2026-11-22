@@ -58,14 +58,15 @@ def split(doc: Doc, max_words: int = 180) -> list[Passage]:
             cur, labels = [], []
         cur.append(p)
         m = PARA_LABEL.match(p)
-        labels.append(m.group(1) if m else f"block {i + 1}")
+        labels.append(m.group(1) if m else "")  # unlabelled text gets no invented number
     if cur:
         out.append(_passage(doc, len(out), cur, labels))
     return out
 
 
 def _passage(doc: Doc, n: int, parts: list[str], labels: list[str]) -> Passage:
-    para = labels[0] if len(labels) == 1 else f"{labels[0]} to {labels[-1]}"
+    real = [x for x in labels if x]
+    para = "" if not real else (real[0] if len(real) == 1 else f"{real[0]} to {real[-1]}")
     return Passage(f"{doc.doc_id}#{n}", doc.doc_id, para, "\n\n".join(parts))
 
 

@@ -53,7 +53,10 @@ def relevant_passages(q: Question, passages: list[Passage]) -> set[int]:
     for doc_id, quote in q.answers:
         nq = _norm(quote)
         for i, p in enumerate(passages):
-            if p.doc_id == doc_id and nq in _norm(p.text):
+            # a label names a section or a whole supplement; since corpus v2 a supplement is split
+            # into comment documents ("..., comment 2(a)"), which still belong to that label
+            same_doc = p.doc_id == doc_id or p.doc_id.startswith(doc_id + ", ")
+            if same_doc and nq in _norm(p.text):
                 rel.add(i)
     return rel
 

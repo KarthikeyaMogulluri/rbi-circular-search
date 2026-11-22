@@ -40,8 +40,11 @@ class LocalSentenceModel:
 
 
 class FastEmbedModel:
-    """An ONNX embedding model run by fastembed (no PyTorch). Downloaded once into
-    ``cache_dir``; questions get the model's query instruction, passages do not."""
+    """An ONNX embedding model run by fastembed (no PyTorch), downloaded once into
+    ``cache_dir``. For BAAI/bge-small-en-v1.5, fastembed 0.9.1 loads Qdrant's quantised ONNX
+    export, and ``query_embed`` adds NO query instruction: questions and passages are embedded
+    the same way. (Checked after the outside review: adding BGE's instruction did not help on
+    the frozen questions, so the evaluated behaviour was kept and is described as it is.)"""
 
     def __init__(self, name: str, cache_dir: Path, threads: int | None = None):
         from fastembed import TextEmbedding  # optional dependency

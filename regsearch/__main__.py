@@ -122,12 +122,15 @@ def main(argv: list[str] | None = None) -> int:
     k, dense, model = load(a.country)
     s = searchers(k, dense, model)
     if a.cmd == "query":
-        mode = a.mode if a.mode in s else "keyword"
+        if a.mode not in s:
+            raise SystemExit(f"unknown mode {a.mode!r}; available: {', '.join(s)}")
+        mode = a.mode
         docs = {d.doc_id: d for d in k["docs"]}
         for rank, i in enumerate(s[mode](a.text)[:a.k], 1):
             p = k["passages"][i]
             d = docs[p.doc_id]
-            print(f"{rank}. {p.doc_id}, para {p.para} — {d.title}\n   {d.url}\n   {p.text[:300]}...\n")
+            cite = p.doc_id + (f", para {p.para}" if p.para else "")
+            print(f"{rank}. {cite} — {d.title}\n   {d.url}\n   {p.text[:300]}...\n")
         return 0
 
     from .evaluate import check_labels, load_questions, run
